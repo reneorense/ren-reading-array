@@ -1,5 +1,11 @@
+// WordPress derives REST embeddings from _links; keep both fields in the query.
+const API = 'https://public-api.wordpress.com/wp/v2/sites/reneorense.wordpress.com';
+function postTime(post) {
+  const utc = post.date_gmt;
+  return Date.parse(utc && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(utc) ? utc + 'Z' : (utc || post.date));
+}
 export async function loadLabEdition({fetcher=fetch,signal,now=Date.now()}={}) {
-  const endpoint = 'https://public-api.wordpress.com/wp/v2/sites/reneorense.wordpress.com/posts';
+  const endpoint = API + '/posts';
   const params = new URLSearchParams({
     status: 'publish',
     per_page: '5',
@@ -7,7 +13,7 @@ export async function loadLabEdition({fetcher=fetch,signal,now=Date.now()}={}) {
     orderby: 'date',
     order: 'desc',
     _embed: 'wp:featuredmedia,wp:term',
-    _fields: 'id,title,link,date,date_gmt,status,password,content,categories,_embedded'
+    _fields: 'id,title,link,date,date_gmt,modified_gmt,status,content.protected,featured_media,_links,_embedded'
   });
   const response = await fetcher(endpoint + '?' + params.toString(), {
     signal,
@@ -18,8 +24,7 @@ export async function loadLabEdition({fetcher=fetch,signal,now=Date.now()}={}) {
   const rows = await response.json();
   if (!Array.isArray(rows)) throw new Error('Invalid WordPress feed');
   const published = rows.filter(post => {
-    const rawDate = post.date_gmt || post.date;
-    const stamp = Date.parse(post.date_gmt && !post.date_gmt.endsWith('Z') ? post.date_gmt + 'Z' : rawDate);
+    const stamp = postTime(post);
     return Number.isInteger(post.id) &&
       post.status === 'publish' &&
       typeof post.link === 'string' &&
@@ -29,14 +34,25 @@ export async function loadLabEdition({fetcher=fetch,signal,now=Date.now()}={}) {
       Number.isFinite(stamp) &&
       stamp <= now;
   });
-  published.sort((a,b) => {
-    const dateA = Date.parse(a.date_gmt && !a.date_gmt.endsWith('Z') ? a.date_gmt + 'Z' : (a.date_gmt || a.date));
-    const dateB = Date.parse(b.date_gmt && !b.date_gmt.endsWith('Z') ? b.date_gmt + 'Z' : (b.date_gmt || b.date));
-    return dateB - dateA || b.id - a.id;
-  });
-  return published.slice(0,5).map(post => {
+  published.sort((a,b) => postTime(b) - postTime(a) || b.id - a.id);
+  return Promise.all(published.slice(0,5).map(async post => {
     const terms = post._embedded?.['wp:term']?.flat?.() ?? [];
     const lab = terms.find(term => (term.slug || '').startsWith('ren-') && (term.slug || '').endsWith('-lab'));
-    return { post, lab: { name: lab?.name || 'REN AFTERHOURS' } };
-  });
+    let media = post._embedded?.['wp:featuredmedia']?.[0];
+    if (Number.isInteger(post.featured_media) && post.featured_media > 0 &&
+        (media?.id !== post.featured_media || !media.source_url)) {
+      // Retrieve just this post's assigned attachment if an embed was omitted.
+      // Never use a different post's image or leak a protected/draft item.
+      media = null;
+      try {
+        const response = await fetcher(API + '/media/' + post.featured_media +
+          '?_fields=id,source_url,media_details,modified_gmt', {signal, credentials: 'omit', cache: 'no-store'});
+        if (response.ok) {
+          const attachment = await response.json();
+          if (attachment.id === post.featured_media) media = attachment;
+        }
+      } catch { /* The article link is still useful without an image. */ }
+    }
+    return { post, media, lab: { name: lab?.name || 'REN AFTERHOURS' } };
+  }));
 }
