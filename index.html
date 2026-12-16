@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-edition="story-orbit">
+<html lang="en" data-edition="story-orbit" data-layout-revision="phone-touch">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07131b">
@@ -59,6 +59,31 @@ box-shadow:0 20px 50px #02070cb3,inset 0 0 12px #173b40}
 @media(max-width:670px){:root{--card:min(80vw,28rem)}.top,.bottom{padding-left:12px;padding-right:12px}.top a,.bottom a,.ui{padding-inline:.63rem}.moniker{letter-spacing:.1em}.tile{width:min(22vw,112px)}.card-copy{padding:.55rem .65rem .7rem;min-height:5.3rem}#stage{height:calc(var(--card)*.65 + 6.26rem)}.intro{margin-bottom:.7rem}}
 @media(max-height:710px) and (min-width:671px){:root{--card:min(31rem,68vh)}h1{font-size:clamp(2.2rem,6vh,4.1rem)}.top,.bottom{padding-top:11px;padding-bottom:11px}.intro{margin-bottom:.55rem}}
 @media(prefers-reduced-motion:reduce){.tile,.card{animation:none!important;transition:none!important}}
+
+@media(max-width:670px){
+ :root{--card:min(calc(100vw - 52px),31rem)}
+ body{display:grid;grid-template-rows:auto 1fr auto;min-height:100svh}
+ .top,.bottom{width:100%;margin:0 auto;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+ .top{padding-top:max(14px,env(safe-area-inset-top));padding-bottom:6px}
+ .bottom{padding-top:10px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+ .moniker{font-size:.66rem}
+ main{align-self:center;width:100%;padding:16px 0 13px}
+ .intro{margin-bottom:10px;padding-inline:20px}
+ .intro h1{font-size:clamp(2.3rem,10.5vw,3.8rem);letter-spacing:-.057em}
+ .intro>p:last-child{margin:.42rem auto 0;max-width:30ch;line-height:1.32}
+ #stage{height:calc(var(--card)*.562 + 7.4rem);pointer-events:auto;touch-action:pan-y;isolation:isolate}
+ #stage,#deck,.card,.frame img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+ .card{border-radius:11px}
+ .card-copy{min-height:5.9rem;padding:.65rem .76rem .8rem}
+ .card h2{font-size:clamp(1rem,4.3vw,1.21rem);line-height:1.24;-webkit-line-clamp:3}
+ .controls{gap:.53rem}
+ .controls .ui{width:52px;min-height:48px}
+ #position{min-width:8.55rem;font-size:.76rem}
+ .tile{width:min(22vw,113px)}
+ #field:after{background:radial-gradient(ellipse at center,#0a1b224f,transparent 73%);box-shadow:inset 0 0 51px 9px #06101855}
+ .status:empty{margin:0}
+}
+@media(max-width:380px){.top a,.bottom a,.bottom .ui{font-size:.71rem}}
 </style>
 <body>
 <header class="top"><a class="brand" href="https://reneorense.wordpress.com/"><strong>REN</strong> AFTERHOURS</a><span class="moniker">Story orbit</span></header>
@@ -131,7 +156,7 @@ function render(){
    card.addEventListener('click',()=>{const idx=posts.findIndex(x=>x.id===p.id);if(idx<0)return;if(idx!==active)select(idx,true);else openPreview(posts[idx],card)});
    deck.append(card);
   }
-  const spacing=mobile?innerWidth*.70:Math.max(273,Math.min(373,innerWidth*.276));
+  const spacing=mobile?Math.max(240,innerWidth*.78):Math.max(273,Math.min(373,innerWidth*.276));
   card.style.setProperty('--offset',(delta*spacing)+'px');card.style.setProperty('--angle',(-Math.sign(delta)*Math.min(34,22*d))+'deg');
   card.style.setProperty('--scale',d===0?1:d===1?.86:.69);card.style.setProperty('--dist',d);
   card.style.setProperty('--layer',8-d);card.style.setProperty('--alpha',d===0?1:d===1?.76:mobile?0:.48);
@@ -248,12 +273,54 @@ function motionMode(){document.body.classList.toggle('paused',paused);$('motion'
 $('motion').onclick=()=>{paused=!paused;motionMode()};reduce.addEventListener('change',e=>{paused=e.matches;motionMode()});
 $('prev').onclick=()=>select(active-1);$('next').onclick=()=>select(active+1);
 const retry=make('button','ui','Retry loading stories');retry.id='retry';retry.hidden=true;retry.style.pointerEvents='auto';retry.type='button';retry.onclick=()=>{retry.hidden=true;loadMore()};$('status').after(retry);
-stage.addEventListener('pointerdown',e=>{if(e.button!==0||!e.isPrimary)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,moved:false}});
+stage.addEventListener('pointerdown',e=>{if((e.pointerType==='touch'&&phone.matches)||e.button!==0||!e.isPrimary)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,moved:false}});
 stage.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>10){drag=null;return}
  if(Math.abs(dx)>9&&!drag.moved){drag.moved=true;stage.setPointerCapture(e.pointerId);stage.classList.add('dragging')}
  if(drag.moved){drag.dx=dx;deck.style.setProperty('--drag',clamp(dx*.7,-180,180)+'px')}
 });
 function release(e){if(drag?.id!==e.pointerId)return;const g=drag;drag=null;stage.classList.remove('dragging');deck.style.setProperty('--drag','0px');if(g.moved){suppress=performance.now()+280;if(e.type==='pointerup'&&Math.abs(g.dx)>35)select(active+(g.dx<0?1:-1))}}
+
+const phone=matchMedia('(max-width:670px)');
+let touchDrag=null;
+function finger(list,id){return Array.from(list).find(p=>p.identifier===id);}
+function touchDown(e){
+ if(!phone.matches||e.touches.length!==1){if(touchDrag)touchEnd(e,true);return;}
+ const t=e.touches[0];touchDrag={id:t.identifier,x:t.clientX,y:t.clientY,dx:0,axis:'',start:performance.now()};
+}
+function touchMove(e){
+ if(!touchDrag)return;
+ const t=finger(e.touches,touchDrag.id);if(!t)return;
+ const dx=t.clientX-touchDrag.x,dy=t.clientY-touchDrag.y;
+ if(!touchDrag.axis){
+  if(Math.max(Math.abs(dx),Math.abs(dy))<7)return;
+  touchDrag.axis=Math.abs(dx)>Math.abs(dy)*1.04?'x':'y';
+  if(touchDrag.axis==='x')stage.classList.add('dragging');
+ }
+ if(touchDrag.axis!=='x')return;
+ if(e.cancelable)e.preventDefault();
+ touchDrag.dx=dx;
+ const blocked=(dx>0&&active===0)||(dx<0&&complete&&active===posts.length-1);
+ deck.style.setProperty('--drag',clamp(dx*(blocked?.21:.81),-210,210)+'px');
+}
+function touchEnd(e,cancel=false){
+ const g=touchDrag;if(!g)return;
+ const t=finger(e.changedTouches,g.id);
+ if(!t&&!cancel)return;
+ touchDrag=null;stage.classList.remove('dragging');deck.style.setProperty('--drag','0px');
+ const dx=t?t.clientX-g.x:g.dx,dy=t?t.clientY-g.y:0;
+ const horizontal=g.axis==='x'||(!g.axis&&Math.abs(dx)>Math.abs(dy)*1.15);
+ const speed=Math.abs(dx)/Math.max(1,performance.now()-g.start);
+ if(!horizontal)return;
+ suppress=performance.now()+320;
+ if(!cancel&&e.cancelable)e.preventDefault();
+ if(!cancel&&(Math.abs(dx)>=27||(Math.abs(dx)>=15&&speed>=.32)))select(active+(dx<0?1:-1));
+}
+stage.addEventListener('touchstart',touchDown,{passive:true});
+stage.addEventListener('touchmove',touchMove,{passive:false});
+stage.addEventListener('touchend',touchEndHandler,{passive:false});
+function touchEndHandler(e){touchEnd(e);}
+stage.addEventListener('touchcancel',e=>touchEnd(e,true),{passive:true});
+
 stage.addEventListener('pointerup',release);stage.addEventListener('pointercancel',release);stage.addEventListener('lostpointercapture',release);
 stage.addEventListener('dragstart',e=>e.preventDefault());stage.addEventListener('click',e=>{if(performance.now()<suppress){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('keydown',e=>{if(preview.open||!['ArrowLeft','ArrowRight'].includes(e.key)||!e.target.closest?.('#stage,.controls'))return;e.preventDefault();select(active+(e.key==='ArrowLeft'?-1:1),!!e.target.closest('#stage'))});
