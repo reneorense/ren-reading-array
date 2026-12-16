@@ -372,7 +372,7 @@ const showTimer=setTimeout(()=>{
 const capTimer=setTimeout(()=>finishEngine(false,true),2450);
 function finishEngine(skip=false,deadline=false){
  if(introDone)return;
- if(!skip&&!deadline&&!intro.hidden&&!reduce.matches&&performance.now()-introShownAt<500){
+ if(!skip&&!deadline&&!intro.hidden&&!reduction.matches&&performance.now()-introShownAt<500){
   if(!finishQueued){finishQueued=true;setTimeout(()=>finishEngine(),500-(performance.now()-introShownAt))}
   return;
  }
@@ -382,7 +382,7 @@ function finishEngine(skip=false,deadline=false){
   for(const layer of shell)layer.inert=false;
   if(skip){const title=document.querySelector('h1');title?.setAttribute('tabindex','-1');title?.focus({preventScroll:true});}
  }
- if(skip||reduce.matches||intro.hidden){end();return;}
+ if(skip||reduction.matches||intro.hidden){end();return;}
  intro.classList.add('leaving');setTimeout(end,760);
 }
 
