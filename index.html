@@ -98,13 +98,20 @@ async function getPage(start,n){
   return {rows:v.posts.map(normalize).filter(Boolean),read:v.posts.length,count:Number(v.found)||0};
  }finally{clearTimeout(timeout)}
 }
-function imageNode(p,width,tries=true){
- const i=make('img');i.alt='';i.draggable=false;i.decoding='async';
- const src=new URL(p.image), original=src.href;
- if(!/(^|\.)wp\.com$/.test(src.hostname)){src.searchParams.set('w',width);src.searchParams.set('quality','78');}
- if(p.rev)src.searchParams.set('v',p.rev);
- i.addEventListener('error',()=>{if(tries&&i.src!==original)i.src=original;else i.remove()});
- i.src=src.href;return i;
+function imageNode(p,width,large=true){
+ const i=make('img');i.alt='';i.draggable=false;i.decoding='async';i.referrerPolicy='no-referrer';
+ const src=new URL(p.image), resized=new URL(src), candidates=[];
+ if(src.hostname==='reneorense.wordpress.com'&&src.pathname.startsWith('/wp-content/uploads/')){
+  const proxy=new URL('https://i0.wp.com/'+src.hostname+src.pathname);
+  proxy.searchParams.set('w',width);proxy.searchParams.set('quality','78');candidates.push(proxy.href);
+  const files=new URL('https://reneorense.files.wordpress.com'+src.pathname.replace('/wp-content/uploads',''));
+  files.searchParams.set('w',width);candidates.push(files.href);
+ }
+ resized.searchParams.set('w',width);candidates.push(resized.href);
+ if(large)candidates.push(src.href);
+ let idx=0;
+ i.addEventListener('error',()=>{if(++idx<candidates.length)i.src=candidates[idx];else if(i.closest('.tile'))i.closest('.tile').hidden=true;else i.remove()});
+ i.src=candidates[0];return i;
 }
 function picture(p,width){const f=make('div','frame');f.append(make('span','','REN AFTERHOURS'));if(p.image)f.append(imageNode(p,width));return f}
 function updateControls(){
