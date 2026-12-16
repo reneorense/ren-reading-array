@@ -107,11 +107,19 @@ box-shadow:0 20px 50px #02070cb3,inset 0 0 12px #173b40}
 @keyframes engine-reveal{to{opacity:0}}
 @media(max-width:670px){.engine-orbit{padding-bottom:5vh}.engine{margin-bottom:-.7rem}}
 @media(prefers-reduced-motion:reduce){#engine-intro *,#engine-intro.leaving{animation:none!important}}
+
+.category-picker{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:.55rem;width:max-content;max-width:calc(100% - 34px);margin:.45rem auto 1rem;color:#dbf4ed}
+.category-picker label{font:650 .75rem var(--mono);white-space:nowrap;letter-spacing:.045em}
+.category-picker select{background:#0b222a;color:#ebfcf7;font:650 .91rem system-ui;min-height:44px;max-width:min(66vw,22rem);border:1px solid #6b9693;border-radius:8px;padding:.48rem .7rem}
+.category-picker select:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+.card-copy .kicker{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:670px){.category-picker{margin:.3rem auto .65rem;gap:.4rem}.category-picker label{font-size:.7rem}.intro>p:last-child{margin-bottom:0}}
 </style>
 <body>
 <header class="top"><a class="brand" href="https://reneorense.wordpress.com/"><strong>REN</strong> AFTERHOURS</a><span class="moniker">Story orbit</span></header>
 <main>
   <div class="intro"><p class="kicker">From the blog</p><h1>Reading Array</h1><p>Swipe for more stories, or tap a cover drifting behind them.</p></div>
+  <div class="category-picker"><label for="topic-picker">Category</label><select id="topic-picker" disabled><option value="">All categories</option></select></div>
   <section id="stage" role="region" aria-roledescription="carousel" aria-label="Published articles">
     <div id="deck"></div>
   </section>
@@ -188,18 +196,21 @@ box-shadow:0 20px 50px #02070cb3,inset 0 0 12px #173b40}
 const $=id=>document.getElementById(id), deck=$('deck'), stage=$('stage'), field=$('field'), preview=$('preview');
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');let paused=reduce.matches;
 const endpoint='https://public-api.wordpress.com/rest/v1.1/sites/reneorense.wordpress.com/posts/';
-let posts=[], total=0, offset=0, active=0, fetchLock=null, complete=false, drag=null, suppress=0, last=0, selectedTrigger=null, tileIndex=0, tiles=[], idle=0, refreshLock=false, tileEpoch=0;
+let catalog=[], posts=[], selectedTopic='', topicSignature='', total=0, offset=0, active=0, fetchLock=null, complete=false, drag=null, suppress=0, last=0, selectedTrigger=null, tileIndex=0, tiles=[], idle=0, refreshLock=false, tileEpoch=0;
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n)), make=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt)x.textContent=txt;return x;};
 function clean(text){const t=document.createElement('template');t.innerHTML=String(text??'');return (t.content.textContent||'').replace(/\s+/g,' ').trim();}
 function url(value,type){try{const u=new URL(value);const h=u.hostname;if(u.protocol!=='https:'||u.username||u.password)return '';if(type==='post'&&h!=='reneorense.wordpress.com')return '';if(type==='image'&&!/(^|\.)(wordpress\.com|wp\.com)$/.test(h))return '';return u.href}catch{return ''}}
 function normalize(p){
  if(p.status!=='publish'||p.password||!Number.isInteger(p.ID)||!Number.isFinite(Date.parse(p.date))||Date.parse(p.date)>Date.now())return null;
  const link=url(p.URL,'post');if(!link)return null;
+ const all=Object.values(p.categories||{}).filter(t=>Number.isInteger(t?.ID)&&t.name).map(t=>({id:String(t.ID),name:clean(t.name),slug:String(t.slug||'')}));
+ const specific=all.filter(t=>t.slug!=='uncategorized');const cats=specific.length?specific:all;
+ const primary=cats.find(t=>/^ren-.*-lab$/.test(t.slug))||cats.find(t=>!['ai','tech','blog','general'].includes(t.slug))||cats[0];
  const excerpt=clean(p.excerpt).replace(/\s*\[?…\]?\s*$/,'…');
- return {id:p.ID,link,image:url(p.featured_image,'image'),title:clean(p.title)||'Untitled article',date:p.date.slice(0,10),stamp:Date.parse(p.date),excerpt:excerpt.length>420?excerpt.slice(0,416).replace(/\s+\S*$/,'')+'…':excerpt,rev:p.modified||''};
+ return {id:p.ID,link,image:url(p.featured_image,'image'),title:clean(p.title)||'Untitled article',date:p.date.slice(0,10),stamp:Date.parse(p.date),cats,primary:primary?.name||'',excerpt:excerpt.length>420?excerpt.slice(0,416).replace(/\s+\S*$/,'')+'…':excerpt,rev:p.modified||''};
 }
 async function getPage(start,n){
- const q=new URLSearchParams({number:n,offset:start,status:'publish',order:'DESC',order_by:'date',fields:'ID,title,URL,excerpt,featured_image,date,status,password,modified'});
+ const q=new URLSearchParams({number:n,offset:start,status:'publish',order:'DESC',order_by:'date',fields:'ID,title,URL,excerpt,featured_image,date,status,password,modified,categories'});
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
  try{
   const r=await fetch(endpoint+'?'+q,{signal:abort.signal,credentials:'omit',cache:'no-cache'});
@@ -234,10 +245,10 @@ function render(){
  for(const p of keep){
   let card=saved.get(p.id);
   const i=posts.indexOf(p),delta=i-active,d=Math.abs(delta), mobile=innerWidth<=670;
-  if(card&&(card.dataset.rev!==p.rev||card.dataset.cover!==p.image)){card.remove();card=null}
+  if(card&&(card.dataset.rev!==p.rev||card.dataset.cover!==p.image||card.dataset.category!==p.primary)){card.remove();card=null}
   if(!card){
-   card=make('button','card');card.type='button';card.dataset.id=p.id;card.dataset.rev=p.rev;card.dataset.cover=p.image;
-   const meta=make('div','card-copy');meta.append(make('p','kicker',p.date),make('h2','',p.title));card.append(picture(p,800),meta);
+   card=make('button','card');card.type='button';card.dataset.id=p.id;card.dataset.rev=p.rev;card.dataset.cover=p.image;card.dataset.category=p.primary;
+   const meta=make('div','card-copy');meta.append(make('p','kicker',[p.primary,p.date].filter(Boolean).join(' · ')),make('h2','',p.title));card.append(picture(p,800),meta);
    card.addEventListener('click',()=>{const idx=posts.findIndex(x=>x.id===p.id);if(idx<0)return;if(idx!==active)select(idx,true);else openPreview(posts[idx],card)});
    deck.append(card);
   }
@@ -267,7 +278,7 @@ async function select(i,focus=false){
 }
 function openPreview(p,source){
  if(preview.open)return;selectedTrigger=source;
- $('preview-cat').textContent=p.date;$('preview-title').textContent=p.title;
+ $('preview-cat').textContent=[p.primary,p.date].filter(Boolean).join(' · ');$('preview-title').textContent=p.title;
  $('summary').textContent=p.excerpt||'Read the full story on REN Afterhours.';
  $('read').href=p.link;
  const box=$('preview-img');box.replaceChildren(make('span','','REN AFTERHOURS'));
@@ -283,9 +294,9 @@ preview.addEventListener('close',()=>{if(selectedTrigger?.isConnected)selectedTr
 const coords=[[7,18],[19,10],[34,18],[68,13],[83,13],[95,23],[9,36],[91,38],[6,59],[94,60],[13,78],[25,89],[43,91],[62,88],[79,87],[91,79],[24,28],[78,27],[12,93],[90,94]];
 function nextCover(used){
  const skip=new Set(posts.slice(Math.max(0,active-2),active+3).map(p=>p.id));
- if(!posts.length)return null;
- for(let i=0;i<posts.length;i++){
-  const p=posts[(tileIndex++)%posts.length];if(p.image&&!used.has(p.id)&&!skip.has(p.id))return p;
+ if(!catalog.length)return null;
+ for(let i=0;i<catalog.length;i++){
+  const p=catalog[(tileIndex++)%catalog.length];if(p.image&&!used.has(p.id)&&!skip.has(p.id))return p;
  }
  return null;
 }
@@ -296,9 +307,9 @@ function showTile(node,used){
 }
 function ensureDistinct(){
  const current=new Set(posts.slice(Math.max(0,active-2),active+3).map(p=>p.id)), used=new Set(tiles.map(t=>+t.dataset.id));
- for(const t of tiles)if(t.hidden||!t._article||current.has(+t.dataset.id)||!posts.some(p=>p.id===+t.dataset.id&&p.image===t.dataset.cover)){
+ for(const t of tiles)if(t.hidden||!t._article||current.has(+t.dataset.id)||!catalog.some(p=>p.id===+t.dataset.id&&p.image===t.dataset.cover)){
   used.delete(+t.dataset.id);const old=t.dataset.id;showTile(t,used);
-  if(old===t.dataset.id&&(current.has(+old)||!posts.some(p=>p.id===+old)))t.hidden=true;
+  if(old===t.dataset.id&&(current.has(+old)||!catalog.some(p=>p.id===+old)))t.hidden=true;
   if(!t.hidden)used.add(+t.dataset.id);
  }
 }
@@ -317,6 +328,29 @@ function circulate(){
  const node=tiles[tileEpoch++%tiles.length];if(node===document.activeElement||node.matches(':hover'))return;
  showTile(node,new Set(tiles.map(n=>+n.dataset.id)));
 }
+function syncCategories(currentId=posts[active]?.id){
+ const picker=$('topic-picker'), topics=new Map();
+ for(const p of catalog)for(const t of p.cats)if(!topics.has(t.id))topics.set(t.id,t.name);
+ const entries=[...topics].sort((a,b)=>a[1].localeCompare(b[1],undefined,{sensitivity:'base'}));
+ if(selectedTopic&&!topics.has(selectedTopic)&&complete)selectedTopic='';
+ const sign=JSON.stringify(entries);
+ if(sign!==topicSignature){
+  const opts=document.createDocumentFragment(), any=make('option','','All categories');any.value='';opts.append(any);
+  for(const [id,name] of entries){const option=make('option','',name);option.value=id;opts.append(option)}
+  picker.replaceChildren(opts);topicSignature=sign;
+ }
+ picker.disabled=!entries.length;picker.value=selectedTopic;
+ posts=selectedTopic?catalog.filter(p=>p.cats.some(t=>t.id===selectedTopic)):catalog;
+ active=Math.max(0,posts.findIndex(p=>p.id===currentId));
+ document.documentElement.dataset.category=selectedTopic;
+ document.documentElement.dataset.filteredStories=String(posts.length);
+ render();ensureDistinct();
+}
+$('topic-picker').addEventListener('change',e=>{
+ ++nextIntent;selectedTopic=e.target.value;syncCategories(-1);
+ $('status').textContent=posts.length?'':complete?'No published stories in this category.':'Finding more stories in this category…';
+ if(posts.length<7&&!complete)loadMore();
+});
 async function loadMore(){
  if(fetchLock)return fetchLock;if(complete)return;
  clearTimeout(idle);
@@ -324,12 +358,13 @@ async function loadMore(){
   try{
    const n=offset?100:24,page=await getPage(offset,n);
    offset+=page.read;total=page.count;complete=page.read<n||offset>=total;
-   const seen=new Set(posts.map(p=>p.id));
-   for(const p of page.rows)if(!seen.has(p.id)){posts.push(p);seen.add(p.id);}
+   const seen=new Set(catalog.map(p=>p.id));
+   for(const p of page.rows)if(!seen.has(p.id)){catalog.push(p);seen.add(p.id);}
+   syncCategories();
    $('status').textContent=posts.length?'':'No public articles available right now.';
    if(!posts.length){$('position').textContent='No stories available';finishEngine(false,true);}
-   else {last=Date.now();render();ensureDistinct();if(n===24&&offset===page.read)engineReady();}
-   document.documentElement.dataset.loadedStories=String(posts.length);
+   else {last=Date.now();if(n===24&&offset===page.read)engineReady();}
+   document.documentElement.dataset.loadedStories=String(catalog.length);
    if(!complete)queuePages();
   }catch{
    $('status').textContent=posts.length?'More stories couldn’t load. Use the next arrow to retry.':'Couldn’t load stories. Read on WordPress or retry.';
@@ -339,19 +374,18 @@ async function loadMore(){
 }
 function queuePages(){clearTimeout(idle);if(!document.hidden&&!complete)idle=setTimeout(()=>loadMore(),4200)}
 async function refresh(){
- if(document.hidden||fetchLock||refreshLock||!posts.length||Date.now()-last<120000)return;
+ if(document.hidden||fetchLock||refreshLock||!catalog.length||Date.now()-last<120000)return;
  refreshLock=true;last=Date.now();
  try{
-  const page=await getPage(0,24), current=posts[active]?.id, oldFirst=posts[0]?.id, fresh=new Set(page.rows.map(p=>p.id));
+  const page=await getPage(0,24), current=posts[active]?.id, oldFirst=catalog[0]?.id, fresh=new Set(page.rows.map(p=>p.id));
   const firstAdded=page.rows.findIndex(p=>p.id===oldFirst), wasComplete=complete;
-  const oldOther=posts.filter(p=>!fresh.has(p.id)&&p.stamp<=(page.rows.at(-1)?.stamp??-Infinity));
-  if(page.rows.length)posts=[...page.rows,...oldOther];
+  const oldOther=catalog.filter(p=>!fresh.has(p.id)&&p.stamp<=(page.rows.at(-1)?.stamp??-Infinity));
+  if(page.rows.length)catalog=[...page.rows,...oldOther];
   if(!wasComplete&&firstAdded>0)offset+=firstAdded;
   if(page.count<total){complete=false;offset=0}
   total=page.count;
-  active=Math.max(0,posts.findIndex(p=>p.id===current));
-  render();ensureDistinct();if(!complete)queuePages();
-  document.documentElement.dataset.loadedStories=String(posts.length);
+  syncCategories(current);if(!complete)queuePages();
+  document.documentElement.dataset.loadedStories=String(catalog.length);
  }catch{}finally{refreshLock=false}
 }
 function motionMode(){document.body.classList.toggle('paused',paused);$('motion').textContent=paused?'Resume motion':'Pause motion';}
