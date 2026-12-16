@@ -300,10 +300,19 @@ function nextCover(used){
  }
  return null;
 }
-function showTile(node,used){
- const p=nextCover(used);if(!p)return;
+function showTile(node,used){const p=nextCover(used);if(p)paintTile(node,p);}
+function paintTile(node,p){
  node.dataset.id=p.id;node.dataset.cover=p.image;node._article=p;
  node.setAttribute('aria-label','Preview '+p.title);node.title=p.title;node.replaceChildren(imageNode(p,innerWidth<670?170:245,false));node.hidden=false;
+}
+function prioritizeNewCovers(incoming){
+ const shown=new Set(tiles.filter(t=>!t.hidden).map(t=>+t.dataset.id));
+ const sorted=tiles.filter(t=>t!==document.activeElement&&t!==selectedTrigger&&!t.matches(':hover'))
+  .sort((a,b)=>Number(!a.hidden)-Number(!b.hidden)||String(a._article?.date||'').localeCompare(String(b._article?.date||'')));
+ for(const p of incoming){
+  if(!p.image||shown.has(p.id)||!sorted.length)continue;
+  paintTile(sorted.shift(),p);shown.add(p.id);
+ }
 }
 function ensureDistinct(){
  const current=new Set(posts.slice(Math.max(0,active-2),active+3).map(p=>p.id)), used=new Set(tiles.map(t=>+t.dataset.id));
@@ -363,7 +372,7 @@ async function loadMore(){
    syncCategories();
    $('status').textContent=posts.length?'':'No public articles available right now.';
    if(!posts.length){$('position').textContent='No stories available';finishEngine(false,true);}
-   else {last=Date.now();if(n===24&&offset===page.read)engineReady();}
+   else if(n===24&&offset===page.read){if(!last)last=Date.now();engineReady();}
    document.documentElement.dataset.loadedStories=String(catalog.length);
    if(!complete)queuePages();
   }catch{
@@ -379,12 +388,13 @@ async function refresh(){
  try{
   const page=await getPage(0,24), current=posts[active]?.id, oldFirst=catalog[0]?.id, fresh=new Set(page.rows.map(p=>p.id));
   const firstAdded=page.rows.findIndex(p=>p.id===oldFirst), wasComplete=complete;
+  const known=new Set(catalog.map(p=>p.id)), incoming=page.rows.filter(p=>!known.has(p.id));
   const oldOther=catalog.filter(p=>!fresh.has(p.id)&&p.stamp<=(page.rows.at(-1)?.stamp??-Infinity));
   if(page.rows.length)catalog=[...page.rows,...oldOther];
   if(!wasComplete&&firstAdded>0)offset+=firstAdded;
   if(page.count<total){complete=false;offset=0}
   total=page.count;
-  syncCategories(current);if(!complete)queuePages();
+  syncCategories(current);prioritizeNewCovers(incoming);if(!complete)queuePages();
   document.documentElement.dataset.loadedStories=String(catalog.length);
  }catch{}finally{refreshLock=false}
 }
@@ -478,5 +488,5 @@ function engineReady(){
 }
 $('skip-intro').addEventListener('click',()=>finishEngine(true));
 
-initField();motionMode();loadMore();setInterval(circulate,5300);setInterval(refresh,120000);
+initField();motionMode();loadMore();setInterval(circulate,5300);setInterval(refresh,30000);
 </script></body></html>
